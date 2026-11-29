@@ -134,24 +134,65 @@ def test_reset_resume_is_not_offered_without_a_resume_point(monkeypatch):
     assert 'reset_resume' not in shown
 
 
-def test_reset_resume_clears_the_position_only(monkeypatch):
+def _server(monkeypatch, user_data_status=204):
+    """The server: the user data route answers user_data_status, the rest 204. Returns the requests."""
     requests = []
-    refreshed = []
+
+    def request(method, url, payload=None):
+        requests.append((method, url, payload))
+        status = user_data_status if url.startswith('/UserItems/') else 204
+        functions.api.last_status = status
+        return status < 300, {}
+
     monkeypatch.setattr(utils, 'load_user_details', lambda: {'user_id': 'user-id'})
-    monkeypatch.setattr(functions.api, 'request',
-                        lambda method, url, payload=None: requests.append((method, url, payload)) or (True, {}))
+    monkeypatch.setattr(functions.api, 'request', request)
+    # Restored after the test
+    monkeypatch.setattr(functions.api, 'last_status', None)
+    return requests
+
+
+def test_reset_resume_clears_the_position_only(monkeypatch):
+    requests = _server(monkeypatch)
+    refreshed = []
     monkeypatch.setattr(functions, 'check_for_new_content', lambda: refreshed.append(True))
 
     _menu(monkeypatch, {'Played': True, 'PlaybackPositionTicks': 3000000000}, pick='reset_resume')
 
-    assert requests == [('POST', '/Users/user-id/Items/item/UserData', {'PlaybackPositionTicks': 0})]
+    assert requests == [('POST', '/UserItems/item/UserData', {'PlaybackPositionTicks': 0})]
     assert refreshed == [True]
+
+
+@pytest.mark.parametrize('status', (403, 404, 405))
+@pytest.mark.parametrize('played, method', ((True, 'POST'), (False, 'DELETE')))
+def test_a_refused_user_data_route_marks_it_played_again(monkeypatch, status, played, method):
+    # 403: a user without "EnableUserPreferenceAccess"; 404/405: a server before 10.9. Marking
+    # played removes the resume point and keeps the play count, unplayed removes it too
+    requests = _server(monkeypatch, status)
+    refreshed = []
+    monkeypatch.setattr(functions, 'check_for_new_content', lambda: refreshed.append(True))
+
+    _menu(monkeypatch, {'Played': played, 'PlaybackPositionTicks': 3000000000}, pick='reset_resume')
+
+    assert requests[1:] == [(method, '/Users/user-id/PlayedItems/item', None)]
+    assert refreshed == [True]
+
+
+def test_other_errors_are_not_retried(monkeypatch):
+    requests = _server(monkeypatch, 500)
+    notified = []
+    monkeypatch.setattr(functions.api, 'notify_failed', notified.append)
+
+    functions.reset_resume('item', True)
+
+    assert len(requests) == 1
+    assert notified == [38209]
 
 
 def test_reset_resume_reports_failure_with_kodis_string(monkeypatch):
     notified = []
     refreshed = []
     monkeypatch.setattr(functions.api, 'request', lambda method, url, payload=None: (False, {}))
+    monkeypatch.setattr(functions.api, 'last_status', None)
     monkeypatch.setattr(functions.api, 'notify_failed', notified.append)
     monkeypatch.setattr(functions, 'check_for_new_content', lambda: refreshed.append(True))
 

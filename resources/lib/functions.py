@@ -258,10 +258,22 @@ def mark_item_unwatched(item_id):
     xbmc.executebuiltin("Container.Refresh")
 
 
-def reset_resume(item_id):
-    log.debug("Reset Resume Position: {0}".format(item_id))
-    url = "/Users/{}/Items/{}/UserData".format(get_current_user_id(), item_id)
-    if not api.request('POST', url, {"PlaybackPositionTicks": 0})[0]:
+def reset_resume(item_id, played=False):
+    """
+    Remove the resume point of item_id, played as the server has it. The
+    user data route answers 403 to a user without "EnableUserPreferenceAccess"
+    and is missing before 10.9: then mark it played again (the server removes
+    the resume point, the play count stays) or unplayed.
+    """
+    url = "/UserItems/{}/UserData".format(item_id)
+    ok = api.request('POST', url, {"PlaybackPositionTicks": 0})[0]
+    log.info("Reset resume position: POST {0}: {1}".format(url, api.last_status))
+    if not ok and api.last_status in (403, 404, 405):
+        method = 'POST' if played else 'DELETE'
+        url = "/Users/{}/PlayedItems/{}".format(get_current_user_id(), item_id)
+        ok = api.request(method, url)[0]
+        log.info("Reset resume position: {0} {1}: {2}".format(method, url, api.last_status))
+    if not ok:
         api.notify_failed(RESET_RESUME)
         return
     check_for_new_content()
@@ -637,7 +649,7 @@ def show_menu(params):
         mark_item_unwatched(item_id)
 
     elif selected_action == "reset_resume":
-        reset_resume(item_id)
+        reset_resume(item_id, user_data.get("Played", False))
 
     elif selected_action == "delete":
         delete(item_id)
