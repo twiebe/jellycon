@@ -1387,9 +1387,12 @@ class Service(xbmc.Player):
 
     def __init__(self, *args):
         log.debug("Starting monitor service: {0}".format(args))
+        # Counts the starts, so the skip service tells a new start of the same file
+        self.starts = 0
 
     def onPlayBackStarted(self):
         # Will be called when xbmc starts playing a file
+        self.starts += 1
         if not xbmc.Player().isPlaying():
             log.debug("onPlayBackStarted: not playing file!")
             return
@@ -1762,7 +1765,8 @@ def get_item_playback_info(item_id, force_transcode):
 def get_media_segments(item_id):
     url = "/MediaSegments/{}".format(item_id)
     result = api.get(url)
-    if result is None or result["Items"] is None:
+    # api.get answers {} on errors: before Jellyfin 10.10 (404), timeouts, offline
+    if not result or not result.get("Items"):
         log.debug("GetMediaSegments : Media segments cloud not be retrieved")
         return None
     return result["Items"]
