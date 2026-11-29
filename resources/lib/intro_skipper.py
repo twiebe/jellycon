@@ -16,6 +16,7 @@ from resources.lib.intro_skipper_utils import get_setting_skip_action, set_corre
 from .lazylogger import LazyLogger
 from .dialogs import SkipDialog
 from .play_utils import get_playing_data
+from .skin_segments import clear_skin_properties, set_skin_properties, skin_handles_segments
 
 log = LazyLogger(__name__)
 
@@ -54,7 +55,10 @@ class IntroSkipperService(threading.Thread):
                     # If item id has changed or is new, retrieve segments
                     if playing_item_id is None or playing_item_id != item_id:
                         log.debug("SkipService: item is new, retrieving media segments : {0}".format(item_id))
-                        segments = get_media_segments(item_id)
+                        clear_skin_properties()
+                        segments = get_media_segments(item_id) or []
+                        # also without segments: the skin sees that the item has none
+                        set_skin_properties(item_id, segments)
 
                     # Setting global playing item to current playing item
                     playing_item_id = item_id
@@ -71,6 +75,8 @@ class IntroSkipperService(threading.Thread):
                 for dialog in skip_dialog.values():
                     if dialog is not None and dialog.is_shown:
                         dialog.close()
+                if playing_item_id is not None:
+                    clear_skin_properties()
                 playing_item_id = None
                 segments = None
                 skip_dialog = {}
@@ -111,6 +117,10 @@ class IntroSkipperService(threading.Thread):
                 # If auto skip is enabled, skips to semgent ends automatically
                 player.seekTime(ticks_to_seconds(dialog.end))
                 xbmcgui.Dialog().notification("JellyCon", "{0} Skipped".format(segment_type))
+            elif skip_action == "0" and skin_handles_segments():
+                # The skin shows its own skip button (skin_segments.py)
+                if dialog.is_shown:
+                    dialog.close()
             elif skip_action == "0":
                 # Otherwise show skip dialog
                 # show() and close() block Kodi, so only call them when the state changes

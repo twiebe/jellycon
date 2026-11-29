@@ -67,6 +67,14 @@ def tick(dialog, ticks):
     return service.handle_dialog('', dialog, 'item', ticks, None, segment)
 
 
+def test_skip_dialog_stays_closed_while_the_skin_shows_the_button(monkeypatch):
+    dialog, calls = make_skip_dialog(monkeypatch)
+    monkeypatch.setattr(intro_skipper, 'skin_handles_segments', lambda: True)
+    for ticks in (150, 160, 250):
+        tick(dialog, ticks)
+    assert calls == []
+
+
 def test_skip_dialog_never_shown_is_not_closed(monkeypatch):
     dialog, calls = make_skip_dialog(monkeypatch)
 
