@@ -38,7 +38,10 @@ def kodi(monkeypatch):
                         lambda item_id, segments: state.sent.append((item_id, len(segments))))
     monkeypatch.setattr(intro_skipper, "clear_skin_properties", lambda: state.cleared.append("all"))
     monkeypatch.setattr(intro_skipper, "clear_own_skin_properties", lambda: state.cleared.append("own"))
-    monkeypatch.setattr(intro_skipper, "get_setting_skip_action", lambda segment_type: "2")
+    state.actions = {}
+    # "0" show the skip button, "1" skip automatically, "2" do nothing
+    monkeypatch.setattr(intro_skipper, "get_setting_skip_action",
+                        lambda segment_type: state.actions.get(segment_type, "0"))
 
     def fetch(item_id):
         if state.fetch:
@@ -46,6 +49,8 @@ def kodi(monkeypatch):
         return OUTRO
 
     monkeypatch.setattr(intro_skipper, "get_media_segments", fetch)
+    # no dialog in these tests: the skin shows the buttons
+    monkeypatch.setattr(intro_skipper, "skin_handles_segments", lambda: True)
     service = intro_skipper.IntroSkipperService(state.monitor)
     service.plugin_path_real = ""
     service.reset()
@@ -142,3 +147,12 @@ def test_get_media_segments_on_errors(monkeypatch, answer):
     from resources.lib import play_utils
     monkeypatch.setattr(play_utils.api, "get", lambda url: answer)
     assert play_utils.get_media_segments("a") is None
+
+
+@pytest.mark.parametrize("action, published", [("0", 1), ("1", 0), ("2", 0)])
+def test_only_kinds_with_a_button_go_to_the_skin(kodi, action, published):
+    """Do nothing: no button. Automatic skip: JellyCon skips, a button would flash up."""
+    kodi.actions["Outro"] = action
+    play(kodi, "a", "http://a")
+    kodi.service.check(kodi.player)
+    assert kodi.sent == [("a", published)]

@@ -23,6 +23,14 @@ from .skin_segments import (
 log = LazyLogger(__name__)
 
 
+def button_segments(segments):
+    """The SEGMENTS whose kind is set to show a skip button: the skin gets
+    no button for a kind set to do nothing, and none that flashes up before
+    an automatic skip."""
+    return [segment for segment in segments
+            if get_setting_skip_action(segment.get("Type")) == "0"]
+
+
 class IntroSkipperService(threading.Thread):
 
     stop_thread = False
@@ -100,7 +108,7 @@ class IntroSkipperService(threading.Thread):
             self.playing = playing
             self.segments = segments
             # also without segments: the skin sees that the item has none
-            set_skin_properties(item_id, segments)
+            set_skin_properties(item_id, button_segments(segments))
 
         current_ticks = seconds_to_ticks(player.getTime())
 
