@@ -1,4 +1,4 @@
-version: '1:1.1.0-1'
+version: '1:1.1.0-2'
 changelog: |-
   Fork of JellyCon 1.1.0 (twiebe)
   -------------------------------
@@ -16,6 +16,9 @@ changelog: |-
   + Kodi no longer crashes when Back is pressed twice quickly while a list loads; cached lists are checked against the server by the service
   + Artwork width per kind (posters, fanart, thumbs, logos ...) that fits the GUI, under Artwork size in the settings: smaller images load faster and take less memory on small devices
   + Loading the cast when the information opens can be switched off; skins that show cast and crew from TMDb, like Nightcity 0.4.96, switch it off for themselves
+  + A skin can show the skip buttons and the next episode prompt itself: the media segments of the playing item are published for it (segments.* Home properties, see Nightcity's docs/segments.md), and JellyCon's own skip dialog stays away while the skin claims them; only kinds set to a dialog are published
+  + A failed segment request no longer stops skipping for the rest of the session
+  + "Reset resume position" in the context menu resets the position on the server; for users without preference access by marking it played or unplayed instead
 dependencies:
   py3:
     - addon: 'xbmc.python'
