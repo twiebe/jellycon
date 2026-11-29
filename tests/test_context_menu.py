@@ -79,3 +79,83 @@ def test_plugin_crash_without_server_error_is_raised(monkeypatch):
             None + 'x'
         except TypeError:
             functions.handle_entry_point_error()
+
+
+class FakeListItem(object):
+    def __init__(self, label='', offscreen=False):
+        self.label = label
+        self.properties = {}
+
+    def setProperty(self, key, value):
+        self.properties[key] = value
+
+    def getProperty(self, key):
+        return self.properties.get(key, '')
+
+
+class FakeActionMenu(object):
+    shown = []
+    pick = None
+
+    def __init__(self, *args):
+        pass
+
+    def setActionItems(self, items):
+        FakeActionMenu.shown = [item.getProperty('menu_id') for item in items]
+
+    def doModal(self):
+        pass
+
+    def getActionItem(self):
+        if FakeActionMenu.pick is None:
+            return None
+        item = FakeListItem()
+        item.setProperty('menu_id', FakeActionMenu.pick)
+        return item
+
+
+def _menu(monkeypatch, user_data, pick=None):
+    item = {'Id': 'item', 'Type': 'Movie', 'UserData': user_data}
+    monkeypatch.setattr(functions.api, 'get', lambda path: item)
+    monkeypatch.setattr(functions.xbmcgui, 'ListItem', FakeListItem)
+    monkeypatch.setattr(functions, 'ActionMenu', FakeActionMenu)
+    FakeActionMenu.pick = pick
+    functions.show_menu({'item_id': 'item'})
+    return FakeActionMenu.shown
+
+
+def test_reset_resume_is_offered_for_a_started_item(monkeypatch):
+    shown = _menu(monkeypatch, {'Played': True, 'PlaybackPositionTicks': 3000000000})
+    assert 'reset_resume' in shown
+
+
+def test_reset_resume_is_not_offered_without_a_resume_point(monkeypatch):
+    shown = _menu(monkeypatch, {'Played': True, 'PlaybackPositionTicks': 0})
+    assert 'reset_resume' not in shown
+
+
+def test_reset_resume_clears_the_position_only(monkeypatch):
+    requests = []
+    refreshed = []
+    monkeypatch.setattr(utils, 'load_user_details', lambda: {'user_id': 'user-id'})
+    monkeypatch.setattr(functions.api, 'request',
+                        lambda method, url, payload=None: requests.append((method, url, payload)) or (True, {}))
+    monkeypatch.setattr(functions, 'check_for_new_content', lambda: refreshed.append(True))
+
+    _menu(monkeypatch, {'Played': True, 'PlaybackPositionTicks': 3000000000}, pick='reset_resume')
+
+    assert requests == [('POST', '/Users/user-id/Items/item/UserData', {'PlaybackPositionTicks': 0})]
+    assert refreshed == [True]
+
+
+def test_reset_resume_reports_failure_with_kodis_string(monkeypatch):
+    notified = []
+    refreshed = []
+    monkeypatch.setattr(functions.api, 'request', lambda method, url, payload=None: (False, {}))
+    monkeypatch.setattr(functions.api, 'notify_failed', notified.append)
+    monkeypatch.setattr(functions, 'check_for_new_content', lambda: refreshed.append(True))
+
+    functions.reset_resume('item')
+
+    assert notified == [38209]
+    assert refreshed == []
