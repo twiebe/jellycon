@@ -16,9 +16,9 @@ changelog: |-
   + Kodi no longer crashes when Back is pressed twice quickly while a list loads; cached lists are checked against the server by the service
   + Artwork width per kind (posters, fanart, thumbs, logos ...) that fits the GUI, under Artwork size in the settings: smaller images load faster and take less memory on small devices
   + Loading the cast when the information opens can be switched off; skins that show cast and crew from TMDb, like Nightcity 0.4.96, switch it off for themselves
-  + A skin can show the skip buttons and the next episode prompt itself: the media segments of the playing item are published for it (segments.* Home properties, see Nightcity's docs/segments.md), and JellyCon's own skip dialog stays away while the skin claims them; only kinds set to a dialog are published
-  + A failed segment request no longer stops skipping for the rest of the session
-  + "Reset resume position" in the context menu resets the position on the server; for users without preference access by marking it played or unplayed instead
+  + Let your skin do the skipping: a skin that supports it (Nightcity 0.4.112) shows its own skip buttons and next episode prompt from Jellyfin's media segments, in its own look, and JellyCon's dialog steps aside; only kinds set to a dialog are handed over
+  + Skipping you can rely on: one failed segment request no longer switches skipping off for the rest of the session
+  + Start over on every device: "Reset resume position" in the context menu clears the position on the server, also for users without preference access
 dependencies:
   py3:
     - addon: 'xbmc.python'
