@@ -172,8 +172,12 @@ class API:
             return
         if self.error_notified:
             return
-        self.notify(translate_string(30785).format(
-            translate_string(action_string_id), self.last_error))
+        # Ids below 30000 are Kodi's own strings
+        if action_string_id < 30000:
+            action = xbmc.getLocalizedString(action_string_id)
+        else:
+            action = translate_string(action_string_id)
+        self.notify(translate_string(30785).format(action, self.last_error))
 
     def notify(self, message, icon=xbmcgui.NOTIFICATION_ERROR):
         xbmcgui.Dialog().notification(

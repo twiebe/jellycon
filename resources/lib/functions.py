@@ -49,6 +49,9 @@ addon_id = __addon__.getAddonInfo('id')
 
 log = LazyLogger(__name__)
 
+# Kodi's own string for its context menu entry, so every language Kodi has comes with it
+RESET_RESUME = 38209
+
 user_details = load_user_details()
 
 
@@ -255,6 +258,34 @@ def mark_item_unwatched(item_id):
     xbmc.executebuiltin("Container.Refresh")
 
 
+def reset_resume(item_id, played=False):
+    """
+    Remove the resume point of item_id, played as the server has it. The
+    user data route answers 403 to a user without "EnableUserPreferenceAccess"
+    and is missing before 10.9: then mark it played again (the server removes
+    the resume point, the play count stays) or unplayed.
+    """
+    url = "/UserItems/{}/UserData".format(item_id)
+    ok = api.request('POST', url, {"PlaybackPositionTicks": 0})[0]
+    log.info("Reset resume position: POST {0}: {1}".format(url, api.last_status))
+    if not ok and api.last_status in (403, 404, 405):
+        method = 'POST' if played else 'DELETE'
+        url = "/Users/{}/PlayedItems/{}".format(get_current_user_id(), item_id)
+        ok = api.request(method, url)[0]
+        log.info("Reset resume position: {0} {1}: {2}".format(method, url, api.last_status))
+    if not ok:
+        api.notify_failed(RESET_RESUME)
+        return
+    check_for_new_content()
+    home_window = HomeWindow()
+    last_url = home_window.get_property("last_content_url")
+    if last_url:
+        log.debug("resetResume_lastUrl: {0}".format(last_url))
+        home_window.set_property("skip_cache_for_{}".format(last_url), "true")
+
+    xbmc.executebuiltin("Container.Refresh")
+
+
 def mark_item_favorite(item_id):
     log.debug("Add item to favourites: {0}".format(item_id))
     url = "/Users/{}/FavoriteItems/{}".format(get_current_user_id(), item_id)
@@ -447,6 +478,10 @@ def show_menu(params):
             li = xbmcgui.ListItem(translate_string(30271), offscreen=True)
             li.setProperty('menu_id', 'mark_unwatched')
             action_items.append(li)
+        if progress:
+            li = xbmcgui.ListItem(xbmc.getLocalizedString(RESET_RESUME), offscreen=True)
+            li.setProperty('menu_id', 'reset_resume')
+            action_items.append(li)
 
         if user_data.get("IsFavorite", False) is False:
             li = xbmcgui.ListItem(translate_string(30272), offscreen=True)
@@ -612,6 +647,9 @@ def show_menu(params):
 
     elif selected_action == "mark_unwatched":
         mark_item_unwatched(item_id)
+
+    elif selected_action == "reset_resume":
+        reset_resume(item_id, user_data.get("Played", False))
 
     elif selected_action == "delete":
         delete(item_id)
