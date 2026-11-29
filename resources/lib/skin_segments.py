@@ -69,6 +69,12 @@ def set_skin_properties(item_id, segments):
     xbmc.executebuiltin("NotifyAll({0},segments)".format(PROVIDER))
 
 
+def clear_own_skin_properties():
+    """Clear the properties if JellyCon set them, not another add-on's."""
+    if _home().getProperty(PROPERTY + ".provider") == PROVIDER:
+        clear_skin_properties()
+
+
 def clear_skin_properties():
     home = _home()
     home.clearProperty(PROPERTY + ".provider")

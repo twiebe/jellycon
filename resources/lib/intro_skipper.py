@@ -16,7 +16,9 @@ from resources.lib.intro_skipper_utils import get_setting_skip_action, set_corre
 from .lazylogger import LazyLogger
 from .dialogs import SkipDialog
 from .play_utils import get_playing_data
-from .skin_segments import clear_skin_properties, set_skin_properties, skin_handles_segments
+from .skin_segments import (
+    clear_own_skin_properties, clear_skin_properties, set_skin_properties, skin_handles_segments
+)
 
 log = LazyLogger(__name__)
 
@@ -34,58 +36,79 @@ class IntroSkipperService(threading.Thread):
 
         settings = xbmcaddon.Addon()
         plugin_path = settings.getAddonInfo('path')
-        plugin_path_real = translate_path(os.path.join(plugin_path))
-
-        skip_dialog = {}
-
-        segments = None
-        playing_item_id = None
+        self.plugin_path_real = translate_path(os.path.join(plugin_path))
+        self.reset()
 
         log.debug("SkipService: starting service")
 
         while not xbmc.Monitor().abortRequested() and not self.stop_thread:
-            player = xbmc.Player()
-            if player.isPlaying():
-                play_data = get_playing_data()
-                item_id = play_data.get("item_id", None)
-                if item_id is not None:
-                    log.debug("SkipService: playing item is from jellyfin : {0}".format(item_id))
-
-                    log.debug("SkipService: segments : {0}".format(segments))
-                    # If item id has changed or is new, retrieve segments
-                    if playing_item_id is None or playing_item_id != item_id:
-                        log.debug("SkipService: item is new, retrieving media segments : {0}".format(item_id))
-                        clear_skin_properties()
-                        segments = get_media_segments(item_id) or []
-                        # also without segments: the skin sees that the item has none
-                        set_skin_properties(item_id, segments)
-
-                    # Setting global playing item to current playing item
-                    playing_item_id = item_id
-
-                    current_ticks = seconds_to_ticks(play_data.get("current_position"))
-
-                    for segment in segments:
-                        segment_type = segment.get("Type")
-                        dialog = skip_dialog.get(segment_type, None)
-                        log.debug("SkipService: dialog is: {}".format(dialog))
-                        skip_dialog[segment_type] = self.handle_dialog(plugin_path_real, dialog, item_id, current_ticks, player, segment)
-
-            else:
-                for dialog in skip_dialog.values():
-                    if dialog is not None and dialog.is_shown:
-                        dialog.close()
-                if playing_item_id is not None:
-                    clear_skin_properties()
-                playing_item_id = None
-                segments = None
-                skip_dialog = {}
-                log.debug("SkipService: Playback stopped, setting variables to None")
+            try:
+                self.check(xbmc.Player())
+            except Exception as error:
+                # The thread must survive a failed check: it is the only one
+                log.error("SkipService: check failed: {0}".format(error))
 
             if xbmc.Monitor().waitForAbort(1):
                 break
 
             xbmc.sleep(200)
+
+    def reset(self):
+        self.skip_dialog = {}
+        self.segments = []
+        self.playing = None
+
+    def _playing(self, player):
+        """What plays now, as (JellyCon item id or None, file, start count): a
+        new value is a new start, also of the same item again (repeat one)."""
+        if not player.isPlaying():
+            return None
+        try:
+            playing_file = player.getPlayingFile()
+        except RuntimeError:
+            return None
+        item_id = get_playing_data().get("item_id", None)
+        return item_id, playing_file, getattr(self.monitor, "starts", 0)
+
+    def _end(self):
+        """The item ended or another add-on's plays: drop its dialogs and segments."""
+        for dialog in self.skip_dialog.values():
+            if dialog is not None and dialog.is_shown:
+                dialog.close()
+        if self.playing is not None:
+            clear_own_skin_properties()
+        self.reset()
+
+    def check(self, player):
+        playing = self._playing(player)
+        if playing is None or playing[0] is None:
+            if self.playing is not None:
+                log.debug("SkipService: Playback stopped or not a JellyCon item")
+            self._end()
+            return
+
+        item_id = playing[0]
+        if playing != self.playing:
+            log.debug("SkipService: item is new, retrieving media segments : {0}".format(item_id))
+            self._end()
+            clear_skin_properties()
+            segments = get_media_segments(item_id) or []
+            # The item may have changed or stopped during the fetch: these are not its segments
+            if self._playing(player) != playing:
+                log.debug("SkipService: playback changed during the segment fetch of {0}".format(item_id))
+                return
+            self.playing = playing
+            self.segments = segments
+            # also without segments: the skin sees that the item has none
+            set_skin_properties(item_id, segments)
+
+        current_ticks = seconds_to_ticks(player.getTime())
+
+        for segment in self.segments:
+            segment_type = segment.get("Type")
+            dialog = self.skip_dialog.get(segment_type, None)
+            self.skip_dialog[segment_type] = self.handle_dialog(
+                self.plugin_path_real, dialog, item_id, current_ticks, player, segment)
 
     def handle_dialog(self, plugin_path_real: str, dialog: SkipDialog, item_id: str, current_ticks: float, player: xbmc.Player, segment: dict):
         segment_type = segment.get("Type")
